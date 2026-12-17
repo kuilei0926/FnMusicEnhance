@@ -598,7 +598,7 @@ def _has_external_track_reference(conn, track_id, track_guid):
         "AND name NOT LIKE 'sqlite_%'"
     ).fetchall()
     for (table_name,) in tables:
-        if table_name in ("track", "track_artist", "playlist_track"):
+        if table_name in ("track", "track_artist"):
             continue
         safe_table = table_name.replace('"', '""')
         columns = conn.execute('PRAGMA table_info("%s")' % safe_table).fetchall()
