@@ -35,6 +35,8 @@
 X-API-Key: <user_token.token>
 ```
 
+> 若系统开启了「访问码」，请先看[访问码 / 安全码兼容](#访问码--安全码兼容)一节，否则 App 会提示「未检测到增强服务」。
+
 ## 接口文档
 
 统一响应信封：
@@ -306,9 +308,11 @@ X-API-Key: <user_token.token>
 
 摘要只显示任务进度、歌曲结果、来源和错误；原始日志保留 URL、searchid、响应状态、耗时、响应大小和完整诊断字段。QQ 请求日志不会记录 Cookie、token 或认证密钥。
 
-## 访问码 / 安全码兼容
+## 构建 / 发布
 
-系统「设置 → 安全 → 访问码」开启后，**所有** HTTP 请求（含 `/music-enhance版本号从 `manifest` 的 `version` 字段读取
+打标签 `v*`（或推 `main`）触发 GitHub Actions 自动打包 `.fpk` 并发布：
+
+- 版本号从 `manifest` 的 `version` 字段读取
 - 产物：`FnMusicEnhance-<version>.fpk`
 - 工作流：`.github/workflows/release.yml`
 
