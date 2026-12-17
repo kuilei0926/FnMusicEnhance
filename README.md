@@ -35,8 +35,6 @@
 X-API-Key: <user_token.token>
 ```
 
-> 若系统开启了「访问码」，请先看[访问码 / 安全码兼容](#访问码--安全码兼容)一节，否则 App 会提示「未检测到增强服务」。
-
 ## 接口文档
 
 统一响应信封：
@@ -338,8 +336,6 @@ FnMusicEnhance/
 │   ├── privilege             # 运行用户（root，需读写 trim.music 数据）
 │   └── resource
 ├── wizard/                   # 安装向导
-├── tools/
-│   └── access_code_whitelist.sh  # 访问码白名单工具（见「访问码 / 安全码兼容」）
 ├── manifest                  # 应用元数据
 ├── ICON.PNG / ICON_256.PNG   # 应用图标
 └── .github/workflows/        # 自动打包发布
