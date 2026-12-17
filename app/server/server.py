@@ -42,7 +42,7 @@ from match import (
     refresh_artist_covers,
     refresh_album_covers,
 )
-from playlist_import import import_playlist, refresh_missing_playlist_tracks
+from playlist_import import import_playlist
 
 # ---------------------------------------------------------------------------
 # 配置项（由 cmd/main 通过环境变量注入）
@@ -73,7 +73,6 @@ MATCH_REFRESH_SONGS_PATH = "/music/api/v1/match/refresh-all-songs"
 MATCH_REFRESH_ARTIST_COVERS_PATH = "/music/api/v1/match/refresh-artist-covers"
 MATCH_REFRESH_ALBUM_COVERS_PATH = "/music/api/v1/match/refresh-album-covers"
 PLAYLIST_IMPORT_PATH = "/music/api/v1/playlist/import"
-PLAYLIST_REFRESH_MISSING_PATH = "/music/api/v1/playlist/refresh-missing"
 
 # ---------------------------------------------------------------------------
 # 日志
@@ -1121,28 +1120,6 @@ def _handle_refresh(req, kind):
     return 0, None, data
 
 
-
-def _handle_playlist_refresh_missing(req):
-    """POST /music/api/v1/playlist/refresh-missing - 刷新指定歌单的失效歌曲。"""
-    payload, code, err = _read_json_body(req)
-    if code != 0:
-        return code, err, None
-    playlist_guid = payload.get("playlistGuid")
-    if not isinstance(playlist_guid, str) or not playlist_guid.strip():
-        return 400, "playlistGuid 不能为空", None
-    user_id = _user_id_by_token(req.headers.get("X-API-Key", ""))
-    if user_id is None:
-        return 401, "unauthorized", None
-    try:
-        data = refresh_missing_playlist_tracks(user_id, playlist_guid.strip())
-    except ValueError as e:
-        return 400, str(e), None
-    except sqlite3.Error as e:
-        log("刷新歌单失效歌曲失败 playlist=%s: %s" % (playlist_guid, e))
-        return 500, "数据库操作失败", None
-    return 0, None, data
-
-
 def _handle_playlist_import(req):
     """POST /music/api/v1/playlist/import - 导入歌单（网易云/QQ/酷狗）。"""
     payload, code, err = _read_json_body(req)
@@ -1231,8 +1208,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
             code, err, data = _handle_refresh(self, "album-covers")
         elif path == PLAYLIST_IMPORT_PATH:
             code, err, data = _handle_playlist_import(self)
-        elif path == PLAYLIST_REFRESH_MISSING_PATH:
-            code, err, data = _handle_playlist_refresh_missing(self)
         else:
             self._respond(404, {"code": 404, "msg": "not found", "data": None})
             return
