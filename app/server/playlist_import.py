@@ -580,7 +580,7 @@ def import_playlist(user_id, playlist_url):
 
 def _normalize_track_match_text(value):
     """规范化标题/歌手文本，仅用于保守的本地曲目匹配。"""
-    return re.sub(r"[^0-9a-z\\u4e00-\\u9fff]+", "", str(value or "").casefold())
+    return re.sub(r"[^0-9a-z\u4e00-\u9fff]+", "", str(value or "").casefold())
 
 
 def _artist_match_key(value):
