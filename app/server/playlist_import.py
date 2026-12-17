@@ -576,3 +576,235 @@ def import_playlist(user_id, playlist_url):
         }
     finally:
         conn.close()
+
+
+def _normalize_track_match_text(value):
+    """规范化标题/歌手文本，仅用于保守的本地曲目匹配。"""
+    return re.sub(r"[^0-9a-z\u4e00-\u9fff]+", "", str(value or "").casefold())
+
+
+def _artist_match_key(value):
+    names = re.split(r"[/、&,，;；]+", str(value or ""))
+    return tuple(sorted(
+        key for key in (_normalize_track_match_text(name) for name in names)
+        if key
+    ))
+
+
+def _has_external_track_reference(conn, track_id, track_guid):
+    """检查除歌单关系和歌手关系外，是否仍有业务表引用该占位曲目。"""
+    tables = conn.execute(
+        "SELECT name FROM sqlite_master WHERE type = 'table' "
+        "AND name NOT LIKE 'sqlite_%'"
+    ).fetchall()
+    for (table_name,) in tables:
+        if table_name in ("track", "track_artist"):
+            continue
+        safe_table = table_name.replace('"', '""')
+        columns = conn.execute('PRAGMA table_info("%s")' % safe_table).fetchall()
+        column_names = {row[1].lower() for row in columns}
+        if "track_id" in column_names:
+            row = conn.execute(
+                'SELECT 1 FROM "%s" WHERE track_id = ? LIMIT 1' % safe_table,
+                (track_id,),
+            ).fetchone()
+            if row:
+                return True
+        if "track_guid" in column_names:
+            row = conn.execute(
+                'SELECT 1 FROM "%s" WHERE track_guid = ? LIMIT 1' % safe_table,
+                (track_guid,),
+            ).fetchone()
+            if row:
+                return True
+        for fk in conn.execute(
+            'PRAGMA foreign_key_list("%s")' % safe_table
+        ).fetchall():
+            if str(fk[2]).lower() == "track":
+                safe_column = fk[3].replace('"', '""')
+                row = conn.execute(
+                    'SELECT 1 FROM "%s" WHERE "%s" = ? LIMIT 1'
+                    % (safe_table, safe_column),
+                    (track_id,),
+                ).fetchone()
+                if row:
+                    return True
+    return False
+
+
+def _has_external_audio_reference(conn, audio_file_id):
+    """检查除 track 表外是否仍有业务表引用占位音频文件。"""
+    tables = conn.execute(
+        "SELECT name FROM sqlite_master WHERE type = 'table' "
+        "AND name NOT LIKE 'sqlite_%'"
+    ).fetchall()
+    for (table_name,) in tables:
+        if table_name in ("audio_file", "track"):
+            continue
+        safe_table = table_name.replace('"', '""')
+        columns = conn.execute('PRAGMA table_info("%s")' % safe_table).fetchall()
+        if "audio_file_id" in {row[1].lower() for row in columns}:
+            row = conn.execute(
+                'SELECT 1 FROM "%s" WHERE audio_file_id = ? LIMIT 1' % safe_table,
+                (audio_file_id,),
+            ).fetchone()
+            if row:
+                return True
+        for fk in conn.execute(
+            'PRAGMA foreign_key_list("%s")' % safe_table
+        ).fetchall():
+            if str(fk[2]).lower() == "audio_file":
+                safe_column = fk[3].replace('"', '""')
+                row = conn.execute(
+                    'SELECT 1 FROM "%s" WHERE "%s" = ? LIMIT 1'
+                    % (safe_table, safe_column),
+                    (audio_file_id,),
+                ).fetchone()
+                if row:
+                    return True
+    return False
+
+
+def refresh_missing_playlist_tracks(user_id, playlist_guid):
+    """将指定歌单中的失效占位曲目重新关联到音乐库中的唯一真实曲目。
+
+    只迁移当前用户、当前歌单的 playlist_track 关系；不修改 track GUID。
+    迁移后仅清理已无任何业务引用的占位 track 和 placeholder audio_file。
+    """
+    if not isinstance(playlist_guid, str) or not re.fullmatch(
+        r"[0-9a-fA-F]{32}", playlist_guid.strip()
+    ):
+        raise ValueError("playlistGuid 格式不正确")
+
+    conn = _db_connect()
+    conn.row_factory = None
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        playlist = conn.execute(
+            "SELECT id FROM playlist WHERE guid = ? AND user_id = ? LIMIT 1",
+            (playlist_guid.strip(), user_id),
+        ).fetchone()
+        if not playlist:
+            raise ValueError("歌单不存在或无权访问")
+        playlist_id = playlist[0]
+        missing_rows = conn.execute(
+            "SELECT pt.id, pt.track_id, t.title, t.album_id "
+            "FROM playlist_track pt JOIN track t ON t.id = pt.track_id "
+            "WHERE pt.playlist_id = ? AND pt.user_id = ? "
+            "AND t.is_audio_file_deleted = 1 AND t.is_admin_deleted = 0 "
+            "ORDER BY pt.id",
+            (playlist_id, user_id),
+        ).fetchall()
+
+        matched = ambiguous = unmatched = cleaned = retained = 0
+        for playlist_track_id, missing_track_id, title, album_id in missing_rows:
+            title_key = _normalize_track_match_text(title)
+            missing_artists = _artist_match_key(
+                _track_artist_names(conn, missing_track_id)
+            )
+            if not title_key or not missing_artists:
+                unmatched += 1
+                continue
+
+            candidate_rows = conn.execute(
+                "SELECT id, album_id, title FROM track "
+                "WHERE title = ? COLLATE NOCASE "
+                "AND is_audio_file_deleted = 0 AND is_admin_deleted = 0 "
+                "AND id != ?",
+                (title, missing_track_id),
+            ).fetchall()
+            candidates = []
+            for candidate_id, candidate_album_id, candidate_title in candidate_rows:
+                if _normalize_track_match_text(candidate_title) != title_key:
+                    continue
+                if _artist_match_key(_track_artist_names(conn, candidate_id)) == missing_artists:
+                    candidates.append((candidate_id, candidate_album_id))
+
+            if len(candidates) > 1:
+                missing_album = ""
+                if album_id:
+                    row = conn.execute("SELECT name FROM album WHERE id = ?", (album_id,)).fetchone()
+                    missing_album = _normalize_track_match_text(row[0] if row else "")
+                if missing_album:
+                    album_candidates = []
+                    for candidate_id, candidate_album_id in candidates:
+                        if not candidate_album_id:
+                            continue
+                        row = conn.execute("SELECT name FROM album WHERE id = ?", (candidate_album_id,)).fetchone()
+                        if row and _normalize_track_match_text(row[0]) == missing_album:
+                            album_candidates.append((candidate_id, candidate_album_id))
+                    if album_candidates:
+                        candidates = album_candidates
+
+            if len(candidates) != 1:
+                if len(candidates) > 1:
+                    ambiguous += 1
+                else:
+                    unmatched += 1
+                continue
+
+            real_track_id = candidates[0][0]
+            already_exists = conn.execute(
+                "SELECT 1 FROM playlist_track WHERE playlist_id = ? AND user_id = ? "
+                "AND track_id = ? AND id != ? LIMIT 1",
+                (playlist_id, user_id, real_track_id, playlist_track_id),
+            ).fetchone()
+            if already_exists:
+                conn.execute(
+                    "DELETE FROM playlist_track WHERE id = ? AND user_id = ?",
+                    (playlist_track_id, user_id),
+                )
+            else:
+                conn.execute(
+                    "UPDATE playlist_track SET track_id = ?, updated_at = CURRENT_TIMESTAMP "
+                    "WHERE id = ? AND user_id = ?",
+                    (real_track_id, playlist_track_id, user_id),
+                )
+            matched += 1
+
+            placeholder = conn.execute(
+                "SELECT guid, audio_file_id FROM track WHERE id = ? "
+                "AND is_audio_file_deleted = 1 AND is_admin_deleted = 0",
+                (missing_track_id,),
+            ).fetchone()
+            if not placeholder:
+                retained += 1
+                continue
+            placeholder_guid, audio_file_id = placeholder
+            if _has_external_track_reference(
+                conn, missing_track_id, placeholder_guid
+            ):
+                retained += 1
+                continue
+
+            conn.execute(
+                "DELETE FROM track_artist WHERE track_id = ?", (missing_track_id,)
+            )
+            conn.execute("DELETE FROM track WHERE id = ?", (missing_track_id,))
+
+            audio_row = conn.execute(
+                "SELECT path FROM audio_file WHERE id = ?", (audio_file_id,)
+            ).fetchone()
+            if (
+                audio_row
+                and isinstance(audio_row[0], str)
+                and audio_row[0].startswith("placeholder://")
+                and not _has_external_audio_reference(conn, audio_file_id)
+            ):
+                conn.execute("DELETE FROM audio_file WHERE id = ?", (audio_file_id,))
+            cleaned += 1
+
+        conn.commit()
+        return {
+            "total": len(missing_rows),
+            "matched": matched,
+            "ambiguous": ambiguous,
+            "unmatched": unmatched,
+            "cleaned": cleaned,
+            "retained": retained,
+        }
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
