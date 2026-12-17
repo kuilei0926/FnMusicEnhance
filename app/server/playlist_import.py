@@ -576,3 +576,123 @@ def import_playlist(user_id, playlist_url):
         }
     finally:
         conn.close()
+
+
+def _normalize_track_match_text(value):
+    """规范化标题/歌手文本，仅用于保守的本地曲目匹配。"""
+    return re.sub(r"[^0-9a-z\\u4e00-\\u9fff]+", "", str(value or "").casefold())
+
+
+def _artist_match_key(value):
+    names = re.split(r"[/、&,，;；]+", str(value or ""))
+    return tuple(sorted(
+        key for key in (_normalize_track_match_text(name) for name in names)
+        if key
+    ))
+
+
+def refresh_missing_playlist_tracks(user_id, playlist_guid):
+    """将指定歌单中的失效占位曲目重新关联到音乐库中的唯一真实曲目。
+
+    只迁移当前用户、当前歌单的 playlist_track 关系；不修改 track GUID，
+    不删除占位 track/audio_file，也不触碰其它歌单或用户的数据。
+    """
+    if not isinstance(playlist_guid, str) or not re.fullmatch(
+        r"[0-9a-fA-F]{32}", playlist_guid.strip()
+    ):
+        raise ValueError("playlistGuid 格式不正确")
+
+    conn = _db_connect()
+    conn.row_factory = None
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        playlist = conn.execute(
+            "SELECT id FROM playlist WHERE guid = ? AND user_id = ? LIMIT 1",
+            (playlist_guid.strip(), user_id),
+        ).fetchone()
+        if not playlist:
+            raise ValueError("歌单不存在或无权访问")
+        playlist_id = playlist[0]
+        missing_rows = conn.execute(
+            "SELECT pt.id, pt.track_id, t.title, t.album_id "
+            "FROM playlist_track pt JOIN track t ON t.id = pt.track_id "
+            "WHERE pt.playlist_id = ? AND pt.user_id = ? "
+            "AND t.is_audio_file_deleted = 1 AND t.is_admin_deleted = 0 "
+            "ORDER BY pt.id",
+            (playlist_id, user_id),
+        ).fetchall()
+
+        matched = ambiguous = unmatched = 0
+        for playlist_track_id, missing_track_id, title, album_id in missing_rows:
+            title_key = _normalize_track_match_text(title)
+            missing_artists = _artist_match_key(
+                _track_artist_names(conn, missing_track_id)
+            )
+            if not title_key or not missing_artists:
+                unmatched += 1
+                continue
+
+            candidate_rows = conn.execute(
+                "SELECT id, album_id, title FROM track "
+                "WHERE title = ? COLLATE NOCASE "
+                "AND is_audio_file_deleted = 0 AND is_admin_deleted = 0 "
+                "AND id != ?",
+                (title, missing_track_id),
+            ).fetchall()
+            candidates = []
+            for candidate_id, candidate_album_id, candidate_title in candidate_rows:
+                if _normalize_track_match_text(candidate_title) != title_key:
+                    continue
+                if _artist_match_key(_track_artist_names(conn, candidate_id)) == missing_artists:
+                    candidates.append((candidate_id, candidate_album_id))
+
+            if len(candidates) > 1:
+                missing_album = ""
+                if album_id:
+                    row = conn.execute("SELECT name FROM album WHERE id = ?", (album_id,)).fetchone()
+                    missing_album = _normalize_track_match_text(row[0] if row else "")
+                if missing_album:
+                    album_candidates = []
+                    for candidate_id, candidate_album_id in candidates:
+                        if not candidate_album_id:
+                            continue
+                        row = conn.execute("SELECT name FROM album WHERE id = ?", (candidate_album_id,)).fetchone()
+                        if row and _normalize_track_match_text(row[0]) == missing_album:
+                            album_candidates.append((candidate_id, candidate_album_id))
+                    if album_candidates:
+                        candidates = album_candidates
+
+            if len(candidates) != 1:
+                if len(candidates) > 1:
+                    ambiguous += 1
+                else:
+                    unmatched += 1
+                continue
+
+            real_track_id = candidates[0][0]
+            already_exists = conn.execute(
+                "SELECT 1 FROM playlist_track WHERE playlist_id = ? AND user_id = ? "
+                "AND track_id = ? AND id != ? LIMIT 1",
+                (playlist_id, user_id, real_track_id, playlist_track_id),
+            ).fetchone()
+            if already_exists:
+                conn.execute(
+                    "DELETE FROM playlist_track WHERE id = ? AND user_id = ?",
+                    (playlist_track_id, user_id),
+                )
+            else:
+                conn.execute(
+                    "UPDATE playlist_track SET track_id = ?, updated_at = CURRENT_TIMESTAMP "
+                    "WHERE id = ? AND user_id = ?",
+                    (real_track_id, playlist_track_id, user_id),
+                )
+            matched += 1
+
+        conn.commit()
+        return {"total": len(missing_rows), "matched": matched,
+                "ambiguous": ambiguous, "unmatched": unmatched}
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
