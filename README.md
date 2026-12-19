@@ -312,11 +312,12 @@ X-API-Key: <user_token.token>
 
 ## 构建 / 发布
 
-打标签 `v*`（或推 `main`）触发 GitHub Actions 自动打包 `.fpk` 并发布：
+构建与正式版发布分离，工作流为 `.github/workflows/release.yml`：
 
-- 版本号从 `manifest` 的 `version` 字段读取
-- 产物：`FnMusicEnhance-<version>.fpk`
-- 工作流：`.github/workflows/release.yml`
+- **Dev 预览版**：向 `main` / `master` 推送代码后自动构建，只上传 GitHub Actions Artifact，不创建正式版 Release；产物名为 `FnMusicEnhance-<version>-dev.fpk`，Artifact 保留 7 天。
+- **正式版**：在 GitHub Actions 中手动运行 `Build FPK and Release`，填写正式版本号（如 `2.2.0`）后才会创建 `v<version>` Release 并上传正式版 FPK。
+- 手动发布时只临时修改构建工作区中的 `manifest` 版本号，不会自动提交或修改仓库中的版本文件。
+- 普通代码推送不会创建、覆盖或更新正式版 Release。
 
 本地打包：
 
