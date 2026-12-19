@@ -58,6 +58,14 @@ SOURCE_REGISTRY = {
         "config": {"region": "cn"},
         "impl": None,
     },
+    "musicbrainz": {
+        "name": "MusicBrainz",
+        "capabilities": ["searchSongs", "searchCovers"],
+        "searchTypes": {"song": 0, "artist": 0, "album": 0},
+        "defaultSearchType": 0,
+        "config": {},
+        "impl": None,
+    },
     "lrcshare": {
         "name": "LrcShare",
         "capabilities": ["searchSongs", "searchCovers", "getLyrics"],
