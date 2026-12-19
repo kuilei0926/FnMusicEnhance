@@ -16,4 +16,5 @@ SOURCE_REGISTRY["netease"]["impl"] = netease
 SOURCE_REGISTRY["qq"]["impl"] = qq
 SOURCE_REGISTRY["kugou"]["impl"] = kugou
 SOURCE_REGISTRY["soda"]["impl"] = soda
-SOURCE_REGISTRY["apple"]["impl"] = apple\nSOURCE_REGISTRY["kuwo"]["impl"] = kuwo
+SOURCE_REGISTRY["apple"]["impl"] = apple
+SOURCE_REGISTRY["kuwo"]["impl"] = kuwo
