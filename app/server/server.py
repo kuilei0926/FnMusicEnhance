@@ -5,7 +5,6 @@ FnMusicEnhance - 歌词回写 + 歌手/专辑元数据服务（仅依赖标准�
 
 端点：
     GET  /health                      探活 + token 校验
-    GET  /music/api/v1/folder/list    文件夹视图（目录树 + 文件 + track guid）
     POST /music/api/v1/lyric/list     歌词回写（需 X-API-Key 请求头，值为数据库 user_token.token）
     POST /music/api/v1/cover          歌手/专辑封面写入（base64 JSON）
     POST /music/api/v1/entity         歌手/专辑改名 / 创建实体
@@ -33,7 +32,7 @@ import tempfile
 import threading
 import time
 import uuid
-from urllib.parse import parse_qs, unquote, urlsplit
+from urllib.parse import urlsplit
 
 from search import aggregate, sources
 from cover_images import write_cover_files, remove_cover_files
@@ -64,7 +63,6 @@ PROBE_PATH = "/health"
 LYRIC_PATH = "/music/api/v1/lyric/list"
 COVER_PATH = "/music/api/v1/cover"
 ENTITY_PATH = "/music/api/v1/entity"
-FOLDER_PATH = "/music/api/v1/folder/list"
 SEARCH_SOURCES_PATH = "/music/api/v1/search/sources"
 SEARCH_SONGS_PATH = "/music/api/v1/search/songs"
 SEARCH_COVERS_PATH = "/music/api/v1/search/covers"
@@ -617,306 +615,6 @@ def _handle_probe(req):
 
 
 # ---------------------------------------------------------------------------
-# 文件夹视图
-# ---------------------------------------------------------------------------
-
-def _normalize_folder_path(raw):
-    """规范化相对目录路径。返回 (相对路径, error)。
-
-    相对路径不含前导/，根目录返回 ""。拒绝空段、. 和 ..（防目录穿越）。
-    """
-    if raw is None:
-        return "", None
-    if not isinstance(raw, str):
-        return None, "路径格式不正确"
-    text = raw.strip()
-    if text in ("", "/"):
-        return "", None
-    text = text.lstrip("/").rstrip("/")
-    if not text:
-        return None, "路径格式不正确"
-    parts = []
-    for seg in text.split("/"):
-        if not seg or seg in (".", ".."):
-            return None, "路径格式不正确"
-        parts.append(seg)
-    return "/".join(parts), None
-
-
-def _like_escape(text):
-    """转义 LIKE 模式中的 % _ 通配符，防止用户输入被当作通配符。"""
-    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-
-
-def _handle_folder(req):
-    """目录列表：返回当前目录的子目录 + 音频文件（含 track guid）。
-
-    GET /music/api/v1/folder/list?path=<相对路径>
-
-    相对路径以库根目录名为第一层（如 `/Music`），根请求 `/`（或缺省）返回
-    库根入口文件夹。所有返回路径均为库内相对路径（不含 /vol3/1000/... 前缀），
-    仅用于展示，不暴露 NAS 内部绝对路径。
-    """
-    if not _authenticate(req):
-        return 401, "unauthorized", None
-
-    query = parse_qs(urlsplit(req.path).query)
-
-    # 搜索关键词（可选）：仅匹配当前目录范围内的文件名或曲目标题
-    keyword = (query.get("keyword", [""])[0] or "").strip()
-    if len(keyword) > 100:
-        keyword = keyword[:100]
-
-    # 平铺模式：true 时返回当前目录树所有歌曲（不按目录分组，仅文件）
-    flatten = (query.get("flatten", ["false"])[0] or "false").lower() == "true"
-
-    # 分页参数：page 从 1 起，page_size 默认 50，上限 500
-    try:
-        page = max(1, int(query.get("page", ["1"])[0] or 1))
-    except (ValueError, TypeError):
-        page = 1
-    try:
-        page_size = int(query.get("size", ["50"])[0] or 50)
-    except (ValueError, TypeError):
-        page_size = 50
-    page_size = min(max(page_size, 1), 500)
-
-    # 排序参数：sort 为 name/createdAt/duration/size，asc 为 true/false
-    sort_key = query.get("sort", ["name"])[0] or "name"
-    asc = (query.get("asc", ["true"])[0] or "true").lower() != "false"
-    sort_col = {
-        "name": "name",
-        "createdAt": "created_at",
-        "duration": "duration_ms",
-        "size": "size",
-    }.get(sort_key, "name")
-    sort_dir = "ASC" if asc else "DESC"
-
-    rel, err = _normalize_folder_path(query.get("path", [None])[0])
-    if err:
-        return 400, err, None
-    try:
-        conn = _db_connect()
-        try:
-            row = conn.execute(
-                "SELECT id, path FROM shared_library ORDER BY id LIMIT 1"
-            ).fetchone()
-            if not row:
-                return 404, "未找到共享音乐库", None
-            root = row[1]
-            root_name = os.path.basename(root)
-
-            # 根请求：只返回库根入口文件夹，内容从 /Music 进入
-            if not rel:
-                return 0, None, {
-                    "libraryRoot": root_name,
-                    "path": "/",
-                    "parent": None,
-                    "folders": [{"name": root_name, "path": "/" + root_name}],
-                    "files": [],
-                    "total": 0,
-                    "fileTotal": 0,
-                }
-
-            # rel 首段必须是库根目录名
-            rel_parts = rel.split("/")
-            if rel_parts[0] != root_name:
-                return 404, "未找到该目录", None
-            inner = "/".join(rel_parts[1:])  # 库根之内的相对路径（可能为空）
-            dir_prefix = root if not inner else root + "/" + inner  # 当前目录绝对前缀（用于切片）
-            like_prefix = _like_escape(dir_prefix)                   # 用于 LIKE 匹配
-            like_pattern = like_prefix + "/%"
-
-            rows = conn.execute(
-                "SELECT af.id, af.path, af.name, af.suffix, af.size, af.duration_ms, "
-                "       af.bitrate, af.sample_rate, af.bit_depth, af.channel, af.codec, "
-                "       af.created_at "
-                "FROM audio_file af "
-                "WHERE af.is_physical_file_deleted = 0 "
-                "AND af.path LIKE ? ESCAPE '\\' "
-                "ORDER BY af.path",
-                (like_pattern,),
-            ).fetchall()
-
-            folders = set()
-            # (name, rel_path, suffix, size, duration_ms, audio_file_id, audioSpec, created_at)
-            files = []
-            for r in rows:
-                af_id, full_path, name, suffix, size, dur, bitrate, rate, depth, ch, codec, created_at = r
-                relative = full_path[len(dir_prefix):].lstrip("/")
-                parts = relative.split("/")
-                if len(parts) == 1:
-                    files.append((
-                        name, parts[0], suffix, size, dur, af_id,
-                        {
-                            "bitrate": bitrate,
-                            "sampleRate": rate,
-                            "bitDepth": depth,
-                            "channel": ch,
-                            "codec": codec,
-                        },
-                        created_at,
-                    ))
-                else:
-                    # 搜索或平铺时：子目录中的文件也加入结果（扁平化展示当前目录树）
-                    if keyword or flatten:
-                        files.append((
-                            name, relative, suffix, size, dur, af_id,
-                            {
-                                "bitrate": bitrate,
-                                "sampleRate": rate,
-                                "bitDepth": depth,
-                                "channel": ch,
-                                "codec": codec,
-                            },
-                            created_at,
-                        ))
-                    folders.add(parts[0])
-
-            folder_list = [
-                {"name": d,
-                 "path": "/" + "/".join(
-                     [s for s in [root_name] + inner.split("/") + [d] if s]
-                 )}
-                for d in sorted(folders, key=str.lower)
-            ]
-
-            # 搜索时：子目录仅保留名称匹配关键词的（用于定位，文件结果已扁平化）
-            if keyword:
-                kw = keyword.lower()
-                folder_list = [
-                    f for f in folder_list if kw in f["name"].lower()
-                ]
-            # 平铺模式：不显示子目录
-            if flatten:
-                folder_list = []
-
-            # 一次性取这些文件的所有 track（含 CUE 一对多），JOIN 专辑/歌手带出增强信息；
-            # 分块避免 SQLite 变量上限
-            tracks_by_file = {}
-            ids = [f[5] for f in files]
-            for i in range(0, len(ids), 500):
-                chunk = ids[i:i + 500]
-                ph = ",".join("?" * len(chunk))
-                rows = conn.execute(
-                    "SELECT t.audio_file_id, t.guid, t.title, t.duration_ms, "
-                    "       t.track_no, t.year, t.is_cue, "
-                    "       a.name AS album, a.guid AS album_guid, "
-                    "       CASE "
-                    "         WHEN t.cover_guid IS NOT NULL AND t.cover_guid != '' THEN 'track_' || t.cover_guid "
-                    "         WHEN a.cover_guid IS NOT NULL AND a.cover_guid != '' THEN 'album_' || a.cover_guid "
-                    "         ELSE NULL "
-                    "       END AS cover_id, "
-                    "       (SELECT GROUP_CONCAT(ar.guid || char(31) || ar.name, '|') "
-                    "          FROM track_artist ta JOIN artist ar ON ar.id = ta.artist_id "
-                    "         WHERE ta.track_id = t.id) AS artists_raw "
-                    "FROM track t LEFT JOIN album a ON a.id = t.album_id "
-                    "WHERE t.audio_file_id IN (%s) "
-                    "AND t.is_audio_file_deleted = 0 AND t.is_admin_deleted = 0" % ph,
-                    chunk,
-                ).fetchall()
-                for af_id, guid, title, dur, track_no, year, is_cue, album, album_guid, cover_id, artists_raw in rows:
-                    # artists_raw 形如 "guid1\x1fname1|guid2\x1fname2"；按 | 拆分后按 \x1f 再拆
-                    artists = []
-                    if artists_raw:
-                        for pair in artists_raw.split("|"):
-                            if "\x1f" in pair:
-                                ag, an = pair.split("\x1f", 1)
-                                artists.append({"guid": ag, "name": an})
-                            elif pair:
-                                artists.append({"guid": "", "name": pair})
-                    tracks_by_file.setdefault(af_id, []).append({
-                        "guid": guid,
-                        "title": title,
-                        "durationMs": dur,
-                        "trackNo": track_no,
-                        "year": year,
-                        "isCue": bool(is_cue),
-                        "album": album,
-                        "albumGuid": album_guid,
-                        "coverId": cover_id,
-                        "artists": artists,
-                    })
-
-            def _to_epoch_ms(dt_str):
-                """把 audio_file.created_at（如 2026-07-31 03:42:23）转成 epoch 毫秒；解析失败返回 None。"""
-                if not dt_str:
-                    return None
-                import datetime as _dt
-                try:
-                    dt = _dt.datetime.strptime(str(dt_str)[:19], "%Y-%m-%d %H:%M:%S")
-                    return int(dt.timestamp() * 1000)
-                except ValueError:
-                    return None
-
-            def _sort_key(item):
-                """按请求的排序键生成排序键；null 值排最后。"""
-                field = {"duration": "durationMs"}.get(sort_key, sort_key)
-                val = item.get(field)
-                if val is None:
-                    return (1, 0, "")
-                if isinstance(val, (int, float)):
-                    return (0, val, "")
-                return (0, 0, str(val).lower())
-
-            file_list = [
-                {
-                    "name": f[0],
-                    "path": "/" + f[1],
-                    "suffix": f[2],
-                    "size": f[3],
-                    "durationMs": f[4],
-                    "audioSpec": f[6],
-                    "createdAt": _to_epoch_ms(f[7]),
-                    "tracks": tracks_by_file.get(f[5], []),
-                }
-                for f in files
-            ]
-            file_list.sort(key=_sort_key, reverse=not asc)
-
-            # 关键词过滤（当前目录范围）：匹配文件名或任意曲目标题
-            if keyword:
-                kw = keyword.lower()
-                file_list = [
-                    item for item in file_list
-                    if kw in item["name"].lower()
-                    or any(kw in t.get("title", "").lower() for t in item["tracks"])
-                ]
-
-            # 文件总数（分页依据）
-            file_total = len(file_list)
-            # 总歌曲数 = 拆分后的曲目数（CUE 整轨文件算多首）
-            total = sum(len(item["tracks"]) for item in file_list)
-            # 分页切片：一页 page_size 个文件
-            offset = (page - 1) * page_size
-            file_list = file_list[offset:offset + page_size]
-
-            cur_path = "/" + "/".join([root_name] + inner.split("/")) if inner \
-                else "/" + root_name
-            if inner:
-                parent_parts = rel_parts[:-1]
-                parent = "/" + "/".join(parent_parts)
-            else:
-                parent = "/"
-
-            data = {
-                "libraryRoot": root_name,
-                "path": cur_path,
-                "parent": parent,
-                "folders": folder_list,
-                "files": file_list,
-                "total": total,
-                "fileTotal": file_total,
-            }
-            return 0, None, data
-        finally:
-            conn.close()
-    except sqlite3.Error as e:
-        log("文件夹查询失败: %s" % e)
-        return 500, "数据库查询失败", None
-
-
-# ---------------------------------------------------------------------------
 # 数据源搜索（search 包，移植 musicdl）
 # ---------------------------------------------------------------------------
 
@@ -1143,10 +841,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self._respond(200, {"code": 0, "msg": "", "data": data})
             return
 
-        if self.command == "GET" and path == FOLDER_PATH:
-            code, err, data = _handle_folder(self)
-            self._respond_code(code, err, data)
-            return
 
         if self.command == "GET" and path == SEARCH_SOURCES_PATH:
             code, err, data = _handle_search_sources(self)
