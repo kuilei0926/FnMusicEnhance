@@ -10,7 +10,7 @@
 """
 
 from ..sources import SOURCE_REGISTRY
-from . import apple, kugou, kuwo, lrcshare, netease, qq, soda
+from . import apple, kugou, kuwo, lrcshare, musicbrainz, netease, qq, soda
 
 SOURCE_REGISTRY["netease"]["impl"] = netease
 SOURCE_REGISTRY["qq"]["impl"] = qq
@@ -19,3 +19,5 @@ SOURCE_REGISTRY["soda"]["impl"] = soda
 SOURCE_REGISTRY["apple"]["impl"] = apple
 SOURCE_REGISTRY["kuwo"]["impl"] = kuwo
 SOURCE_REGISTRY["lrcshare"]["impl"] = lrcshare
+
+SOURCE_REGISTRY["musicbrainz"]["impl"] = musicbrainz

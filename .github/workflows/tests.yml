@@ -5,6 +5,7 @@ on:
     branches:
       - "feat/kuwo-music-platform"
       - "feat/lrcshare-platform"
+      - "feat/musicbrainz-platform"
   pull_request:
 
 jobs:
@@ -29,3 +30,7 @@ jobs:
       - name: Live LrcShare API smoke test
         if: github.head_ref == 'feat/lrcshare-platform' || github.ref == 'refs/heads/feat/lrcshare-platform'
         run: python scripts/lrcshare_live_smoke.py
+
+      - name: Live MusicBrainz API smoke test
+        if: github.ref == 'refs/heads/feat/musicbrainz-platform'
+        run: python scripts/musicbrainz_live_smoke.py
