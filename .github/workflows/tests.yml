@@ -32,5 +32,5 @@ jobs:
         run: python scripts/lrcshare_live_smoke.py
 
       - name: Live MusicBrainz API smoke test
-        if: github.head_ref == 'feat/musicbrainz-platform' || github.ref == 'refs/heads/feat/musicbrainz-platform'
+        if: github.ref == 'refs/heads/feat/musicbrainz-platform'
         run: python scripts/musicbrainz_live_smoke.py
