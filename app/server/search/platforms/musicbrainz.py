@@ -6,7 +6,6 @@
 MusicBrainz 没有歌词接口，因此本平台仅提供歌曲搜索和封面搜索。
 """
 
-import re
 import threading
 import time
 
@@ -29,6 +28,19 @@ _detail_cache_lock = threading.RLock()
 
 def _escape_query(value):
     return str(value or "").replace("\\", "\\\\").replace('"', '\\"')
+
+
+def _build_structured_query(title="", artist=""):
+    """根据结构化歌名/歌手字段构建 Lucene 查询。"""
+    title = _escape_query(title)
+    artist = _escape_query(artist)
+    if title and artist:
+        return '(recording:"%s" AND artist:"%s")^4' % (title, artist)
+    if title:
+        return 'recording:"%s"' % title
+    if artist:
+        return 'artist:"%s"' % artist
+    return ""
 
 
 def _build_query(keyword):
@@ -133,7 +145,7 @@ def _map_recording(recording, separator="/"):
     release = releases[0] if releases and isinstance(releases[0], dict) else {}
     media = release.get("media") or []
     medium = media[0] if media and isinstance(media[0], dict) else {}
-    tracks = medium.get("tracks") or []
+    tracks = medium.get("tracks") or medium.get("track") or []
     track = tracks[0] if tracks and isinstance(tracks[0], dict) else {}
 
     artist = _join_artist_credit(recording.get("artist-credit"), separator)
@@ -209,18 +221,23 @@ def _enrich_song(song, timeout=None, separator="/"):
         song["fields"]["lyricist"] = separator.join(lyricists)
 
 
-def search_songs(keyword, page=1, page_size=20, timeout=None,
-                 separator="/", enrich=False, enrich_limit=5):
-    """搜索 MusicBrainz recording；默认不补充详情以避免额外请求和触发限流。"""
+def search_songs(keyword="", page=1, page_size=20, timeout=None,
+                 separator="/", enrich=False, enrich_limit=5,
+                 title="", artist=""):
+    """搜索 MusicBrainz recording；支持关键词和结构化歌名/歌手查询。"""
     keyword = str(keyword or "").strip()
-    if not keyword:
+    title = str(title or "").strip()
+    artist = str(artist or "").strip()
+    if not keyword and not title and not artist:
         return []
+    query = (_build_structured_query(title, artist)
+             if title or artist else _build_query(keyword))
     page = max(1, int(page or 1))
     page_size = max(1, min(int(page_size or 20), 100))
     data = _request(
         "/recording/",
         {
-            "query": _build_query(keyword),
+            "query": query,
             "limit": page_size,
             "offset": (page - 1) * page_size,
         },
@@ -244,15 +261,20 @@ def search_songs(keyword, page=1, page_size=20, timeout=None,
     return songs
 
 
-def search_covers(keyword, search_type=0, page=1, page_size=5, timeout=None,
-                  separator="/"):
-    """MusicBrainz 没有独立封面搜索，使用录音关联发行版的 Cover Art Archive 封面。"""
+def search_covers(keyword="", search_type=0, page=1, page_size=5, timeout=None,
+                  separator="/", title="", artist="", song=None):
+    """按歌名/歌手搜索发行版封面，过滤元数据不完整的候选。"""
+    song = song if isinstance(song, dict) else {}
+    title = str(title or song.get("title") or "").strip()
+    artist = str(artist or song.get("artist") or "").strip()
+    songs = search_songs(
+        keyword, page=page, page_size=page_size, timeout=timeout,
+        separator=separator, enrich=False, title=title, artist=artist,
+    )
     return [
-        song for song in search_songs(
-            keyword, page=page, page_size=page_size, timeout=timeout,
-            separator=separator, enrich=False,
-        )
-        if song.get("picUrl")
+        item for item in songs
+        if item.get("picUrl") and item.get("title") and item.get("artist")
+        and item.get("album") and item.get("date")
     ]
 
 
