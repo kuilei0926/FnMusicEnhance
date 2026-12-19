@@ -43,7 +43,7 @@ SOURCE_REGISTRY = {
         "config": {},
         "impl": None,
     },
-    "apple": {
+    "kuwo": {\n        "name": "酷我音乐",\n        "capabilities": ["searchSongs", "searchCovers", "getLyrics"],\n        "searchTypes": {"song": 0, "artist": 0, "album": 0},\n        "defaultSearchType": 0,\n        "config": {},\n        "impl": None,\n    },\n    "apple": {
         "name": "Apple Music",
         "capabilities": ["searchSongs", "searchCovers", "getLyrics"],
         "searchTypes": {"song": 0, "artist": 0, "album": 0},
