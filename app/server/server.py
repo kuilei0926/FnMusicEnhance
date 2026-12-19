@@ -36,6 +36,7 @@ import uuid
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from search import aggregate, sources
+from cover_images import write_cover_files, remove_cover_files
 from match import (
     batch_match,
     refresh_all_songs,
@@ -373,45 +374,15 @@ def _set_lyric_stored_guid(track_id, new_guid):
 # ---------------------------------------------------------------------------
 
 def _write_cover(entity_type, cover_guid, image_bytes):
-    """原子写入封面图片。返回 error（None 表示成功）。"""
-    subdir = cover_guid[:2]
-    dest_dir = os.path.join(COVER_ROOT, entity_type, subdir)
-    dest_file = os.path.join(dest_dir, cover_guid)
-
-    try:
-        os.makedirs(dest_dir, exist_ok=True)
-    except OSError as e:
-        log("创建封面目录失败 %s: %s" % (dest_dir, e))
-        return "无法创建封面目录"
-
-    tmp_path = None
-    try:
-        fd, tmp_path = tempfile.mkstemp(prefix=".cover-", dir=dest_dir)
-        with os.fdopen(fd, "wb") as f:
-            f.write(image_bytes)
-        os.chmod(tmp_path, 0o644)
-        os.replace(tmp_path, dest_file)
-    except OSError as e:
-        log("封面写入失败 %s: %s" % (dest_file, e))
-        if tmp_path:
-            try:
-                os.unlink(tmp_path)
-            except OSError:
-                pass
-        return "封面写入失败"
-    return None
+    """写入原图及飞牛音乐官方客户端需要的缩略图。"""
+    return write_cover_files(COVER_ROOT, entity_type, cover_guid, image_bytes)
 
 
 def _remove_cover_file(entity_type, cover_guid):
-    """best-effort 删除旧封面文件。失败仅记日志，不阻断。"""
+    """best-effort 删除旧封面原图及关联缩略图。"""
     if not cover_guid or not GUID_RE.match(str(cover_guid)):
         return
-    path = os.path.join(COVER_ROOT, entity_type, cover_guid[:2], cover_guid)
-    try:
-        if os.path.exists(path):
-            os.unlink(path)
-    except OSError as e:
-        log("删除旧封面失败 %s: %s" % (path, e))
+    remove_cover_files(COVER_ROOT, entity_type, cover_guid)
 
 
 def _handle_cover(req):

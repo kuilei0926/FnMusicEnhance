@@ -4,13 +4,18 @@
 汽水音乐（抖音）搜索/封面/歌词（移植自 Lyrico Lyrico-Plugins/soda/source.js
 与 musicdl modules/sources/soda.py）。
 
-- 搜索：GET https://api.qishui.com/luna/pc/search/track（Lyrico Web 参数集）
+- 歌曲搜索：GET https://api.qishui.com/luna/search/track（汽水客户端参数与登录态）
+- 歌手/专辑封面搜索：GET /luna/pc/search/artist 或 /luna/pc/search/album
 - 歌词：track_v2 接口（逐词内容 → 行级 LRC，含中文译文）
 - 封面：album.url_cover（urls[0] + uri + '~c5_xxx.jpg'）
 """
 
 import json
+import os
 import re
+import secrets
+import time
+import uuid
 
 from .. import net
 
@@ -22,15 +27,89 @@ HEADERS = {
     "Accept": "application/json, text/plain, */*",
 }
 
-SEARCH_URL = "https://api.qishui.com/luna/pc/search/track"
+SEARCH_URL = "https://api.qishui.com/luna/search/track"
 TRACK_URL = "https://api.qishui.com/luna/pc/track_v2"
+SEARCH_HEADERS = {
+    "User-Agent": "LunaPC/3.4.0(388267242)",
+    "Content-Type": "application/json; charset=utf-8",
+    "X-Luna-Background-Type": "foreground",
+    "X-Luna-Is-Background-Req": "0",
+    "X-Luna-Is-Local-User": "1",
+    "Accept-Encoding": "gzip, deflate",
+}
+_SEARCH_PARAMS = {
+    "device_platform": "android",
+    "os": "android",
+    "ssmix": "a",
+    "cdid": str(uuid.uuid4()),
+    "channel": "xiaomi_8478_64",
+    "aid": "386088",
+    "app_name": "luna",
+    "version_code": "100198030",
+    "version_name": "19.8.0",
+    "manifest_version_code": "100198030",
+    "update_version_code": "100198030",
+    "resolution": "1080*1920",
+    "dpi": "480",
+    "device_type": "ABR-AL80",
+    "device_brand": "HUAWEI",
+    "language": "zh",
+    "os_api": "35",
+    "os_version": "15",
+    "ac": "wifi",
+    "device_model": "ABR-AL80",
+    "save_power": "0",
+    "font_size": "1.00",
+    "luna_first_launch_apk_type": "normal_apk",
+    "diversion_channel_name": "xiaomi_8478_64",
+    "is_car_play": "0",
+    "battery": "0.99",
+    "network_speed": "10156",
+    "hybrid_version_code": "100198030",
+    "tz_name": "Asia/Shanghai",
+    "tz_offset": "28800",
+    "luna_register_time": str(int(time.time()) - 60 * 60 * 24 * 60),
+    "diversion_category_level_two": "Xiaomi商店-自然",
+    "package": "com.luna.music",
+    "charge": "0",
+    "luna_apk_type": "normal_apk",
+    "output_device_type": "Phone",
+    "volume": "1.00",
+    "brightness": "0.08",
+    "need_personal_recommend": "1",
+    "is_teen_mode": "0",
+    "sim_region": "cn",
+    "diversion_category_level_one": "厂商商店-自然",
+    "android_device_type": "default",
+    "iid": str(10**15 + secrets.randbelow(9 * 10**15)),
+    "device_id": str(10**15 + secrets.randbelow(9 * 10**15)),
+}
 
-# Lyrico Web 参数集（匿名可搜，不需要 device_id）
+# PC/web 参数集用于歌词与歌手、专辑搜索。
 _BASE_PARAMS = {
     "aid": "386088",
     "device_platform": "web",
     "channel": "pc_web",
 }
+
+
+class SearchItems(list):
+    def __init__(self, items=(), diagnostic=None):
+        super().__init__(items)
+        self.diagnostic = diagnostic or {}
+
+
+def _search_headers():
+    headers = dict(SEARCH_HEADERS)
+    cookie = os.environ.get("SODA_COOKIE", "").strip()
+    if cookie:
+        headers["Cookie"] = cookie
+    for variable, header in (("SODA_X_HELIOS", "X-Helios"),
+                             ("SODA_X_MEDUSA", "X-Medusa")):
+        value = os.environ.get(variable, "").strip()
+        if value:
+            headers[header] = value
+    return headers
 
 _LINE_RE = re.compile(r"\[(\d+),(\d+)\]")
 _WORD_RE = re.compile(r"<(\d+),(\d+),\d+>([^<]*)")
@@ -55,8 +134,8 @@ def _track_from_item(item):
     return track if isinstance(track, dict) else None
 
 
-def _build_cover(cover):
-    """album.url_cover / album.cover → 完整图片 URL。"""
+def _build_cover(cover, size=500):
+    """album.url_cover / album.cover → 指定尺寸的完整图片 URL。"""
     if not isinstance(cover, dict):
         return ""
     urls = cover.get("urls")
@@ -65,8 +144,9 @@ def _build_cover(cover):
     if not domain or not uri:
         return ""
     if uri in domain:
-        return domain
-    return domain + uri + "~c5_500x500.jpg"
+        resized = re.sub(r"~c5_\d+x\d+\.jpg(?:$)", "~c5_%dx%d.jpg" % (size, size), domain)
+        return resized if resized != domain else domain + "~c5_%dx%d.jpg" % (size, size)
+    return domain + uri + "~c5_%dx%d.jpg" % (size, size)
 
 
 def _map_track(track):
@@ -93,7 +173,7 @@ def _map_track(track):
         "date": str(date or ""),
         "trackNumber": "",
         "discNumber": "",
-        "picUrl": _build_cover(cover),
+        "picUrl": _build_cover(cover, 500),
         "fields": {},
         "internal": {"soda_id": str(track.get("id") or "")},
     }
@@ -114,15 +194,86 @@ def _search_raw(keyword, api, page, page_size, timeout):
 
 
 def search_songs(keyword, page=1, page_size=20, timeout=None):
-    items = _search_raw(keyword, SEARCH_URL, page, page_size, timeout)
-    if not isinstance(items, list):
-        return []
+    params = dict(_SEARCH_PARAMS)
+    params.update({
+        "_rticket": str(int(time.time() * 1000)),
+        "q": keyword,
+        "cursor": (page - 1) * page_size,
+        "count": page_size,
+    })
+    data, meta = net.get_json_detailed(
+        SEARCH_URL, params=params, headers=_search_headers(), timeout=timeout,
+        context={"keyword": keyword},
+    )
+    diagnostic = {
+        "source": "soda",
+        "httpStatus": meta.get("httpStatus"),
+        "elapsedMs": meta.get("elapsedMs"),
+    }
+    if not meta.get("ok"):
+        error_type = meta.get("errorType") or "NETWORK_ERROR"
+        if error_type == "PARSE_ERROR" and not meta.get("bytes"):
+            reason = (
+                "汽水音乐搜索接口返回空响应；请检查 SODA_COOKIE、配套鉴权请求头及网络访问"
+            )
+        elif error_type == "PARSE_ERROR":
+            reason = "汽水音乐返回无效 JSON"
+        else:
+            reason = meta.get("reason") or "汽水音乐请求失败"
+        diagnostic.update({
+            "status": "SOURCE_ERROR",
+            "errorType": error_type,
+            "reason": reason,
+        })
+        return SearchItems([], diagnostic)
+    if not isinstance(data, dict):
+        diagnostic.update({
+            "status": "SOURCE_ERROR",
+            "errorType": "INVALID_RESPONSE",
+            "reason": "汽水音乐搜索响应格式无效",
+        })
+        return SearchItems([], diagnostic)
+    status_info = data.get("status_info")
+    if not isinstance(status_info, dict):
+        status_info = {}
+    api_status = data.get("status_code") or status_info.get("status_code") or 0
+    try:
+        api_status = int(api_status)
+    except (TypeError, ValueError):
+        api_status = -1
+    if api_status != 0:
+        diagnostic.update({
+            "status": "SOURCE_ERROR",
+            "errorType": "API_ERROR",
+            "reason": str(status_info.get("status_msg") or api_status),
+        })
+        return SearchItems([], diagnostic)
+    groups = data.get("result_groups")
+    if not isinstance(groups, list):
+        diagnostic.update({
+            "status": "SOURCE_ERROR",
+            "errorType": "INVALID_RESPONSE",
+            "reason": "汽水音乐搜索响应缺少 result_groups",
+        })
+        return SearchItems([], diagnostic)
+    seen = set()
     out = []
-    for item in items:
-        track = _track_from_item(item)
-        if track:
+    for group in groups:
+        items = group.get("data") if isinstance(group, dict) else None
+        if not isinstance(items, list):
+            continue
+        for item in items:
+            track = _track_from_item(item)
+            track_id = str(track.get("id") or "") if track else ""
+            if not track_id or track_id in seen:
+                continue
+            seen.add(track_id)
             out.append(_map_track(track))
-    return out
+    diagnostic.update({
+        "status": "MATCHED" if out else "NO_RESULT",
+        "itemCount": len(out),
+    })
+    return SearchItems(out, diagnostic)
 
 
 def search_covers(keyword, search_type=0, page=1, page_size=5, timeout=None):
@@ -145,7 +296,11 @@ def search_covers(keyword, search_type=0, page=1, page_size=5, timeout=None):
                 uri = avatar.get("uri") or ""
                 domain = urls[0] if isinstance(urls, list) and urls else ""
                 if domain and uri:
-                    pic = domain if uri in domain else domain + uri + "~c5_500x500.jpg"
+                    if uri in domain:
+                        resized = re.sub(r"~c5_\d+x\d+\.jpg(?:$)", "~c5_800x800.jpg", domain)
+                        pic = resized if resized != domain else domain + "~c5_800x800.jpg"
+                    else:
+                        pic = domain + uri + "~c5_800x800.jpg"
             name = str(artist.get("name") or "")
             out.append({
                 "id": str(artist.get("id") or ""),
@@ -181,7 +336,7 @@ def search_covers(keyword, search_type=0, page=1, page_size=5, timeout=None):
                 "date": "",
                 "trackNumber": "",
                 "discNumber": "",
-                "picUrl": _build_cover(album.get("url_cover") or album.get("cover")),
+                "picUrl": _build_cover(album.get("url_cover") or album.get("cover"), 800),
                 "fields": {},
                 "internal": {},
             })

@@ -127,7 +127,7 @@ X-API-Key: <user_token.token>
 { "type": "artist", "guid": "<32hex 实体 guid>", "imageBase64": "<base64 图片字节>" }
 ```
 
-仅接受 PNG / JPEG（magic-byte 校验），写入 `cover/{type}/{guid[:2]}/{guid}` 并更新 DB `cover_guid`。
+仅接受 PNG / JPEG（magic-byte 校验），写入原图 `cover/{type}/{guid[:2]}/{guid}` 并更新 DB `cover_guid`。专辑额外生成 `{guid}_w160.jpg`、`{guid}_w600.jpg`；歌手额外生成 `{guid}_w160.jpg`，与原图存放在同一目录。旧封面替换时会一并删除旧原图及缩略图。
 
 ### POST /music/api/v1/entity
 
@@ -292,6 +292,10 @@ X-API-Key: <user_token.token>
 | `QQ_SEARCH_MIN_INTERVAL` | QQ 请求最小间隔（秒） | `0.8` |
 | `QQ_SEARCH_JITTER` | 请求间隔随机抖动（秒） | `0.3` |
 | `QQ_BACKOFF_3` / `QQ_BACKOFF_5` / `QQ_BACKOFF_10` | 连续源错误后的等待时间（秒） | `5` / `15` / `60` |
+| `SODA_COOKIE` | 汽水音乐登录 Cookie（搜索返回空响应时配置） | 空 |
+| `SODA_X_HELIOS` / `SODA_X_MEDUSA` | 可选汽水音乐会话鉴权请求头 | 空 |
+
+缩略图统一由系统 `ffmpeg` 生成，运行环境需预先安装 `ffmpeg`。
 
 ## 运行日志
 
