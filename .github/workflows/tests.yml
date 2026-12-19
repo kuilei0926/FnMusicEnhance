@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - "feat/kuwo-music-platform"
+      - "feat/lrcshare-platform"
   pull_request:
 
 jobs:
@@ -22,4 +23,9 @@ jobs:
         run: python -m unittest discover -s tests -p "test_*.py" -v
 
       - name: Live Kuwo API smoke test
+        if: github.ref == 'refs/heads/feat/kuwo-music-platform' || github.event_name == 'pull_request'
         run: python scripts/kuwo_live_smoke.py
+
+      - name: Live LrcShare API smoke test
+        if: github.ref == 'refs/heads/feat/lrcshare-platform' || github.event_name == 'pull_request'
+        run: python scripts/lrcshare_live_smoke.py
