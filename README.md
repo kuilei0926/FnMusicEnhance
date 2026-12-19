@@ -11,7 +11,6 @@
 | 接口 | 说明 |
 | --- | --- |
 | `GET /health` | 探活 + token 校验 |
-| `GET /music/api/v1/folder/list` | 文件夹视图（目录树 + 文件 + track guid） |
 | `POST /music/api/v1/lyric/list` | 歌词回写 |
 | `POST /music/api/v1/cover` | 歌手 / 专辑封面写入 |
 | `POST /music/api/v1/entity` | 歌手 / 专辑改名、创建实体 |
@@ -24,7 +23,6 @@
 
 - **歌词修改**：读取 / 编辑 / 保存歌词
 - **歌手 / 专辑编辑**：改名、写封面、创建实体
-- **文件夹视图**：按 NAS 目录层级浏览音乐，支持排序、分页、随机播放、递归搜索、CUE 整轨拆分
 - **数据源搜索**：歌曲信息 / 歌词 / 封面一键匹配、批量匹配、播放无歌词自动搜索（数据源在 NAS 侧实现，App 端无需安装插件）
 
 ## 认证
@@ -54,60 +52,6 @@ X-API-Key: <user_token.token>
 | `ok` | token 有效 |
 | `missing` | 未携带 X-API-Key |
 | `invalid` | token 无效 / 过期 |
-
-### GET /music/api/v1/folder/list
-
-按 NAS 文件系统目录层级浏览音乐。**所有路径均为库内相对路径**（不含 `/vol1/...` 内部前缀）。
-
-**参数**（query string）：
-
-| 参数 | 说明 | 默认 |
-| --- | --- | --- |
-| `path` | 库内相对路径，`/` 为根；第一层是库根目录名（如 `/Music`） | `/` |
-| `keyword` | 可选，在当前目录范围（含子文件夹）按文件名 / 曲目标题过滤 | 空 |
-| `sort` | 排序键：`name` / `createdAt` / `duration` / `size` | `name` |
-| `asc` | `true` 升序 / `false` 降序 | `true` |
-| `page` | 页码（从 1 起） | `1` |
-| `size` | 每页文件数，上限 500 | `50` |
-
-**响应** `data`：
-
-```json
-{
-  "libraryRoot": "Music",
-  "path": "/Music/IU",
-  "parent": "/Music",
-  "folders": [ { "name": "A Flower Bookmark 2", "path": "/Music/IU/A Flower Bookmark 2" } ],
-  "files": [
-    {
-      "name": "IU - 가을 아침.flac",
-      "path": "/Music/IU/A Flower Bookmark 2/IU - 가을 아침.flac",
-      "suffix": "flac",
-      "size": 123456,
-      "durationMs": 255000,
-      "createdAt": 1786020546000,
-      "audioSpec": { "bitrate": 768000, "sampleRate": 48000, "bitDepth": 16, "channel": 6, "codec": "eac3" },
-      "tracks": [
-        { "guid": "981df81d4b23479e8d733fe1e271fcfb", "title": "가을 아침",
-          "durationMs": 255000, "trackNo": 1, "year": 2020, "isCue": false,
-          "album": "A Flower Bookmark 2", "albumGuid": "0b24d2cd01854f35b909b83b79af7353",
-          "coverId": "album_9d4c6a50609a4977a4d75f43d07cf57f",
-          "artists": [ { "guid": "c6ca1fa346034a00acc46b6b0524d126", "name": "IU" } ] }
-      ]
-    }
-  ],
-  "total": 6,
-  "fileTotal": 6
-}
-```
-
-字段说明：
-
-- `total`：当前目录**拆分后的歌曲总数**（CUE 整轨文件按内部曲目数计，用于显示"共 N 首"）
-- `fileTotal`：当前目录**文件总数**（分页依据）
-- `files[].tracks[]`：一个文件对应的全部曲目。普通文件 1 首；**CUE 整轨文件多首**（`isCue: true`），每首有独立 guid 可播放
-- `coverId`：优先曲目封面 `track_<guid>`，回退专辑封面 `album_<guid>`
-- 路径均为相对路径，不暴露 NAS 内部绝对路径
 
 ### POST /music/api/v1/lyric/list
 
