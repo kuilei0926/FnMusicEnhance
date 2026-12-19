@@ -12,8 +12,9 @@ from app.server.search.platforms import (
 )
 
 
-def check_search(name, module, keyword):
-    songs = module.search_songs(keyword, page=1, page_size=5, timeout=25)
+def check_search(name, module, keyword="", title="", artist=""):
+    songs = module.search_songs(keyword, page=1, page_size=5, timeout=25,
+                                title=title, artist=artist)
     assert songs, "%s 歌曲搜索无结果" % name
     song = songs[0]
     assert song.get("id") and song.get("title"), "%s 搜索结果缺少 ID/标题" % name
@@ -39,7 +40,8 @@ def main():
     unison_songs = check_search("Unison", unison, common)
     check_lyrics("Unison", unison, unison_songs[0])
 
-    amll_songs = check_search("AMLL", amll, common)
+    # AMLL 的结构化查询参数分别为 musicName / artistName。
+    amll_songs = check_search("AMLL", amll, title="Shape of You", artist="Ed Sheeran")
     check_lyrics("AMLL", amll, amll_songs[0])
 
     mxm_songs = check_search("Musixmatch", musixmatch, common)
