@@ -40,6 +40,26 @@ def _lyrics_count(result):
     return len(lines) if isinstance(lines, list) else 0
 
 
+def _search_diagnostic(platform_id, result):
+    if platform_id == "soda":
+        print("汽水接口诊断：%s" % getattr(result, "diagnostic", {}), flush=True)
+    elif platform_id == "kugou":
+        raw, meta = kugou.net.get_json_detailed(
+            kugou.SEARCH_URL,
+            params={
+                "format": "json", "keyword": KEYWORD,
+                "platform": "WebFilter", "page": 1, "pagesize": 10,
+            },
+            headers=kugou.HEADERS,
+            timeout=TIMEOUT,
+            context={"operation": "SmokeSearch", "platform": "kugou"},
+        )
+        payload = raw.get("data") if isinstance(raw, dict) else None
+        print("酷狗接口诊断：%s；data_keys=%s" % (
+            meta, sorted(payload.keys()) if isinstance(payload, dict) else None
+        ), flush=True)
+
+
 def _verify_cover(url, headers):
     request = urllib.request.Request(url, headers=headers)
     with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
@@ -62,6 +82,8 @@ def _run_platform(platform_id, name, module, kwargs):
             KEYWORD, page=1, page_size=10, timeout=TIMEOUT, **kwargs
         ),
     )
+    if not songs:
+        _search_diagnostic(platform_id, songs)
     assert isinstance(songs, (list, tuple)) and songs, (
         "%s 歌曲搜索没有返回结果" % name
     )
@@ -105,15 +127,32 @@ def _run_platform(platform_id, name, module, kwargs):
 
     lyric_success = None
     lyric_errors = []
+    lyric_probe = None
     for song in candidates[:5]:
         try:
             result = module.get_lyrics(song, timeout=TIMEOUT, **kwargs)
+            if lyric_probe is None:
+                lyric_probe = song
             count = _lyrics_count(result)
             if count:
                 lyric_success = (song, count)
                 break
         except Exception as exc:
             lyric_errors.append("%s: %s" % (type(exc).__name__, exc))
+    if not lyric_success and platform_id == "apple" and lyric_probe:
+        raw, meta = apple.net.get_json_detailed(
+            apple.THIRD_LYRIC_URL,
+            params={"id": lyric_probe["id"], "ttml": "false"},
+            headers={"User-Agent": apple.net.DEFAULT_UA},
+            timeout=TIMEOUT,
+            context={"operation": "SmokeLyrics", "platform": "apple"},
+        )
+        print("Apple 歌词接口诊断：%s；response_keys=%s；content_count=%s" % (
+            meta,
+            sorted(raw.keys()) if isinstance(raw, dict) else None,
+            len(raw.get("content") or []) if isinstance(raw, dict)
+            and isinstance(raw.get("content"), list) else None,
+        ), flush=True)
     assert lyric_success, (
         "%s 歌词接口未取得非空歌词；尝试 %d 首；异常=%s" % (
             name, min(len(candidates), 5), "; ".join(lyric_errors[:3]) or "无"
