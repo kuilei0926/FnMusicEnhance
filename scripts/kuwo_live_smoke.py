@@ -2,9 +2,13 @@
 # -*- coding: utf-8 -*-
 """针对酷我线上服务的真实接口冒烟测试，在 GitHub Actions runner 中执行。"""
 import json
+import sys
+from pathlib import Path
 import urllib.error
 import urllib.parse
 import urllib.request
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.server.search.platforms import kuwo
 
