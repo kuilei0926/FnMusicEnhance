@@ -10,10 +10,10 @@
 """
 
 from ..sources import SOURCE_REGISTRY
-from . import apple, kugou, netease, qq, soda
+from . import apple, kugou, kuwo, netease, qq, soda
 
 SOURCE_REGISTRY["netease"]["impl"] = netease
 SOURCE_REGISTRY["qq"]["impl"] = qq
 SOURCE_REGISTRY["kugou"]["impl"] = kugou
 SOURCE_REGISTRY["soda"]["impl"] = soda
-SOURCE_REGISTRY["apple"]["impl"] = apple
+SOURCE_REGISTRY["apple"]["impl"] = apple\nSOURCE_REGISTRY["kuwo"]["impl"] = kuwo
