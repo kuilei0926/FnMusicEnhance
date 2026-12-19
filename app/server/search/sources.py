@@ -6,7 +6,6 @@ search.sources - 搜索平台注册表（元数据）。
 每个平台：name（显示名）、capabilities（searchSongs/searchCovers/getLyrics）、
 searchTypes（平台自己的搜索类型码，song/artist/album）、defaultSearchType、
 config（可选，如 apple 的 region）。
-
 impl 字段由 search.platforms 包在 import 时填充（各平台模块的搜索函数）。
 """
 
@@ -57,6 +56,14 @@ SOURCE_REGISTRY = {
         "searchTypes": {"song": 0, "artist": 0, "album": 0},
         "defaultSearchType": 0,
         "config": {"region": "cn"},
+        "impl": None,
+    },
+    "lrcshare": {
+        "name": "LrcShare",
+        "capabilities": ["searchSongs", "searchCovers", "getLyrics"],
+        "searchTypes": {"song": 0, "artist": 0, "album": 0},
+        "defaultSearchType": 0,
+        "config": {},
         "impl": None,
     },
 }
