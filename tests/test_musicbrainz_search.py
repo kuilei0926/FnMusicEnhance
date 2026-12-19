@@ -25,6 +25,16 @@ class MusicBrainzTests(unittest.TestCase):
         self.assertIn('recording:"17" AND artist:"Avril Lavigne"', query)
         self.assertIn('"17 Avril Lavigne"', query)
 
+    def test_build_structured_query(self):
+        self.assertEqual(
+            musicbrainz._build_structured_query("17", "Avril Lavigne"),
+            '(recording:"17" AND artist:"Avril Lavigne")^4',
+        )
+        self.assertEqual(
+            musicbrainz._build_structured_query("17", ""),
+            'recording:"17"',
+        )
+
     def test_join_artist_credit_preserves_joinphrase(self):
         self.assertEqual(
             musicbrainz._join_artist_credit([
@@ -53,6 +63,16 @@ class MusicBrainzTests(unittest.TestCase):
             song["picUrl"],
             "https://coverartarchive.org/release/release-id/front",
         )
+
+    def test_map_recording_supports_singular_track_field(self):
+        song = musicbrainz._map_recording({
+            "id": "id", "title": "歌曲",
+            "releases": [{
+                "id": "release", "title": "专辑", "date": "2024",
+                "media": [{"position": 1, "track": [{"number": "7"}]}],
+            }],
+        })
+        self.assertEqual(song["trackNumber"], "7")
 
     def test_map_recording_without_release(self):
         song = musicbrainz._map_recording({
@@ -95,16 +115,23 @@ class MusicBrainzTests(unittest.TestCase):
         self.assertEqual(get_json.call_args.kwargs["params"]["offset"], 10)
         self.assertIn("User-Agent", get_json.call_args.kwargs["headers"])
 
+    @patch.object(musicbrainz.net, "get_json")
+    def test_search_songs_uses_structured_title_and_artist(self, get_json):
+        get_json.return_value = {"recordings": []}
+        musicbrainz.search_songs(title="17", artist="Avril Lavigne")
+        query = get_json.call_args.kwargs["params"]["query"]
+        self.assertEqual(query, '(recording:"17" AND artist:"Avril Lavigne")^4')
+
     @patch.object(musicbrainz, "search_songs")
-    def test_search_covers_filters_missing_artwork(self, search_songs):
+    def test_search_covers_filters_incomplete_metadata(self, search_songs):
         search_songs.return_value = [
-            {"picUrl": "https://coverartarchive.org/a"},
+            {"picUrl": "https://coverartarchive.org/a", "title": "A",
+             "artist": "B", "album": "C", "date": "2024"},
+            {"picUrl": "https://coverartarchive.org/b", "title": "A",
+             "artist": "B", "album": "", "date": "2024"},
             {"picUrl": ""},
         ]
-        self.assertEqual(
-            len(musicbrainz.search_covers("关键词")),
-            1,
-        )
+        self.assertEqual(len(musicbrainz.search_covers("关键词")), 1)
         self.assertFalse(search_songs.call_args.kwargs["enrich"])
 
 
