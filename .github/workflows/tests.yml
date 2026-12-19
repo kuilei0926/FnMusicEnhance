@@ -23,9 +23,9 @@ jobs:
         run: python -m unittest discover -s tests -p "test_*.py" -v
 
       - name: Live Kuwo API smoke test
-        if: github.ref == 'refs/heads/feat/kuwo-music-platform' || github.event_name == 'pull_request'
+        if: github.head_ref == 'feat/kuwo-music-platform' || github.ref == 'refs/heads/feat/kuwo-music-platform'
         run: python scripts/kuwo_live_smoke.py
 
       - name: Live LrcShare API smoke test
-        if: github.ref == 'refs/heads/feat/lrcshare-platform' || github.event_name == 'pull_request'
+        if: github.head_ref == 'feat/lrcshare-platform' || github.ref == 'refs/heads/feat/lrcshare-platform'
         run: python scripts/lrcshare_live_smoke.py
