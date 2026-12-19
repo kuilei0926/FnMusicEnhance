@@ -19,6 +19,8 @@ USER_AGENT = (
 )
 CACHE_TTL = 7 * 24 * 60 * 60
 MIN_REQUEST_INTERVAL = 1.05
+REQUEST_RETRIES = 3
+RETRY_INTERVAL = 2.1
 
 _request_lock = threading.RLock()
 _last_request_at = 0.0
@@ -68,20 +70,29 @@ def _request(path, params=None, timeout=None, cache_key=None):
             if cached and cached[0] > now:
                 return cached[1]
 
-    with _request_lock:
-        wait = MIN_REQUEST_INTERVAL - (time.monotonic() - _last_request_at)
-        if wait > 0:
-            time.sleep(wait)
-        result = net.get_json(
-            BASE_URL + path,
-            params=dict(params or {}, fmt="json"),
-            headers={
-                "Accept": "application/json",
-                "User-Agent": USER_AGENT,
-            },
-            timeout=timeout or 20,
-        )
-        _last_request_at = time.monotonic()
+    result = None
+    for attempt in range(REQUEST_RETRIES):
+        with _request_lock:
+            wait = MIN_REQUEST_INTERVAL - (time.monotonic() - _last_request_at)
+            if wait > 0:
+                time.sleep(wait)
+            try:
+                result = net.get_json(
+                    BASE_URL + path,
+                    params=dict(params or {}, fmt="json"),
+                    headers={
+                        "Accept": "application/json",
+                        "User-Agent": USER_AGENT,
+                    },
+                    timeout=timeout or 20,
+                )
+            finally:
+                _last_request_at = time.monotonic()
+        if isinstance(result, dict):
+            break
+        if attempt + 1 < REQUEST_RETRIES:
+            # MusicBrainz 公共服务偶发 503/限流；间隔后有限重试。
+            time.sleep(RETRY_INTERVAL)
 
     if cache_key and isinstance(result, dict):
         with _detail_cache_lock:
