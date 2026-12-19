@@ -3,7 +3,7 @@ name: Python Tests
 on:
   push:
     branches:
-      - "feat/kuwo-music-platform"
+      - "**"
   pull_request:
 
 jobs:
@@ -23,3 +23,6 @@ jobs:
 
       - name: Live Kuwo API smoke test
         run: python scripts/kuwo_live_smoke.py
+
+      - name: Live existing platforms API smoke tests
+        run: python scripts/platforms_live_smoke.py
