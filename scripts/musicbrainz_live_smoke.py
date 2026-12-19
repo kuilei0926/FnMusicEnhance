@@ -11,7 +11,7 @@ from app.server.search.platforms import musicbrainz
 
 def main():
     songs = musicbrainz.search_songs(
-        "Daft Punk One More Time", page=1, page_size=5, timeout=25,
+        "One More Time Daft Punk", page=1, page_size=5, timeout=25,
     )
     assert songs, "MusicBrainz recording 搜索无结果"
     song = songs[0]
