@@ -4,6 +4,7 @@
 import json
 import os
 import threading
+import time
 from .. import net
 from ._lyrics_common import map_song, make_lyrics
 
@@ -32,7 +33,7 @@ def _token(request, timeout=None):
     with _token_lock:
         if _cached_token:
             return _cached_token
-        root = _api("token.get", {"user_language": "en"}, timeout)
+        root = _api("token.get", {"user_language": "en", "t": int(time.time() * 1000)}, timeout)
         body = ((root or {}).get("message") or {}).get("body") or {}
         value = str(body.get("user_token") or "").strip()
         if value and not set(value) <= {"0"}:
