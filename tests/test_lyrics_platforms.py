@@ -4,7 +4,7 @@ import unittest
 from unittest.mock import patch
 
 from app.server.search.platforms import (
-    amll, lrclib, musixmatch, petitlyrics, simpmusic, spotify, unison,
+    amll, lrclib, petitlyrics, simpmusic, unison,
 )
 from app.server.search.platforms._lyrics_common import ttml_to_structured
 from app.server.search.sources import SOURCE_REGISTRY
@@ -14,10 +14,8 @@ class LyricsPlatformTests(unittest.TestCase):
     def test_all_platforms_registered_with_expected_capabilities(self):
         expected = {
             "lrclib": ["searchSongs", "getLyrics"],
-            "musixmatch": ["searchSongs", "searchCovers", "getLyrics"],
             "petitlyrics": ["getLyrics"],
             "simpmusic": ["searchSongs", "getLyrics"],
-            "spotify": ["searchSongs", "searchCovers", "getLyrics"],
             "unison": ["searchSongs", "getLyrics"],
             "amll": ["searchSongs", "getLyrics"],
         }
@@ -82,53 +80,6 @@ class LyricsPlatformTests(unittest.TestCase):
         items = petitlyrics._parse_response(xml)
         self.assertEqual(items[0]["lyricsId"], "1")
         self.assertEqual(items[0]["lyricsData"], "YWJj")
-
-    def test_musixmatch_richsync_parser(self):
-        rows = musixmatch._parse_richsync(
-            '[{"ts":1.0,"l":[{"c":"Hello","o":0},{"c":" world","o":0.5}]}]'
-        )
-        self.assertEqual(rows[0][0], 1000)
-        self.assertEqual(rows[0][2][0][2], "Hello")
-
-    def test_musixmatch_user_token_config(self):
-        self.assertEqual(musixmatch._token({"config": {"usertoken": "test-token"}}), "test-token")
-
-    @patch.object(musixmatch, "_api")
-    def test_musixmatch_guest_token_request(self, api):
-        musixmatch._cached_token = ""
-        api.return_value = {"message": {"body": {"user_token": "guest-token"}}}
-        self.assertEqual(musixmatch._token({}), "guest-token")
-        self.assertEqual(api.call_args.args[0], "token.get")
-        self.assertIn("t", api.call_args.args[1])
-        musixmatch._cached_token = ""
-
-    @patch.object(musixmatch, "_api")
-    @patch.object(musixmatch, "_token", return_value="test-token")
-    def test_musixmatch_search_and_lyrics(self, _token, api):
-        api.return_value = {"message": {"header": {"status_code": 200}, "body": {
-            "track_list": [{"track": {"track_id": 7, "track_name": "晴天",
-                "artist_name": "周杰伦", "album_name": "叶惠美",
-                "track_length": 269, "album_coverart_500x500": "https://img.test/7.jpg"}}]
-        }}}
-        songs = musixmatch.search_songs("晴天")
-        self.assertEqual(songs[0]["id"], "7")
-        api.return_value = {"message": {"header": {"status_code": 200}, "body": {
-            "macro_calls": {"track.subtitles.get": {"message": {"body": {
-                "subtitle_list": [{"subtitle": {"subtitle_body": "[00:01.00]天空"}}]
-            }}}}
-        }}}
-        lyrics = musixmatch.get_lyrics(songs[0])
-        self.assertEqual(lyrics["original"][0][2], "天空")
-
-    def test_spotify_totp_and_syllable_parser(self):
-        self.assertEqual(len(spotify._totp("secret", 1700000000000)), 6)
-        rows = spotify._parse_spotify_lyrics({"lyrics": {
-            "syncType": "SYLLABLE_SYNCED",
-            "lines": [{"startTimeMs": "1000", "words": "hello",
-                       "syllables": [{"startTimeMs": 1000, "endTimeMs": 1500,
-                                      "numChars": 5}]}],
-        }})
-        self.assertEqual(rows[0][2][0], [1000, 1500, "hello"])
 
 if __name__ == "__main__":
     unittest.main()
