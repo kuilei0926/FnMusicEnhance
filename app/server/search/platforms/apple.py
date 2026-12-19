@@ -153,6 +153,33 @@ def _api_headers(token, region):
     }
 
 
+def _artwork_url(artwork, preferred_size=800):
+    """按 artwork 声明的可用尺寸请求封面，优先 800px，不超过资源尺寸。"""
+    artwork = artwork or {}
+    template = artwork.get("url") or ""
+    if not template:
+        return ""
+    try:
+        width = int(artwork.get("width"))
+        height = int(artwork.get("height"))
+        size = min(preferred_size, width, height) if width > 0 and height > 0 else preferred_size
+    except (TypeError, ValueError):
+        size = preferred_size
+    return (
+        template.replace("{w}", str(size))
+        .replace("{h}", str(size))
+        .replace("{f}", "jpg")
+    )
+
+
+def _map_cover(song):
+    """Apple 歌手/专辑回退候选使用 800px 封面，不影响歌曲封面。"""
+    result = _map_song(song)
+    artwork = (song.get("attributes") or {}).get("artwork") or {}
+    result["picUrl"] = _artwork_url(artwork, 800)
+    return result
+
+
 def _map_song(song):
     attrs = song.get("attributes") or {}
     artwork = attrs.get("artwork") or {}
@@ -232,9 +259,21 @@ def search_covers(keyword, search_type=0, page=1, page_size=5, timeout=None,
     if search_type == 0:
         return [s for s in search_songs(keyword, page, page_size, timeout, region)
                 if s["picUrl"]]
-    # 歌手/专辑：用歌曲搜索结果当封面候选
-    return [s for s in search_songs(keyword, page, page_size, timeout, region)
-            if s["picUrl"]]
+    # 歌手/专辑：用歌曲搜索结果当封面候选，单独使用 800px 请求规格。
+    raw = _search_raw(keyword, page, page_size, timeout, region)
+    if raw is None:
+        return []
+    items, song_map = raw
+    out = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        full = song_map.get(str(item.get("id"))) or item
+        if isinstance(full, dict):
+            cover = _map_cover(full)
+            if cover["picUrl"]:
+                out.append(cover)
+    return out
 
 
 def get_lyrics(song, timeout=None, region=DEFAULT_REGION):

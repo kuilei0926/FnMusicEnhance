@@ -14,6 +14,7 @@ import json
 import random
 import re
 import time
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from .. import net
 from ..crypto import aes_ecb_encrypt
@@ -57,6 +58,17 @@ def _safe(data, keys, default=""):
         if isinstance(data, dict) and key in data and data[key] is not None:
             return data[key]
     return default
+
+
+def _high_res_cover_url(url, size=800):
+    """把网易云图片 URL 的尺寸参数统一提升到指定分辨率。"""
+    if not url:
+        return ""
+    url = str(url).replace("http://", "https://", 1)
+    parts = urlsplit(url)
+    query = dict(parse_qsl(parts.query, keep_blank_values=True))
+    query["param"] = "%dy%d" % (size, size)
+    return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query), parts.fragment))
 
 
 def _map_song(song):
@@ -132,9 +144,7 @@ def search_covers(keyword, search_type=0, page=1, page_size=5, timeout=None):
             return []
         out = []
         for a in items:
-            pic = _safe(a, ["picUrl"], "")
-            if pic.startswith("http:"):
-                pic = pic.replace("http:", "https:")
+            pic = _high_res_cover_url(_safe(a, ["picUrl"], ""), 800)
             out.append({
                 "id": str(a.get("id") or ""),
                 "title": str(a.get("name") or ""),
@@ -155,9 +165,7 @@ def search_covers(keyword, search_type=0, page=1, page_size=5, timeout=None):
             return []
         out = []
         for al in items:
-            pic = _safe(al, ["picUrl"], "")
-            if pic.startswith("http:"):
-                pic = pic.replace("http:", "https:")
+            pic = _high_res_cover_url(_safe(al, ["picUrl"], ""), 800)
             artists = [
                 str(a.get("name")) for a in (al.get("artists") or [])
                 if isinstance(a, dict) and a.get("name")

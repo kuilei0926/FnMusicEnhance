@@ -152,6 +152,31 @@ def _build_cover_url(albummid, size=800):
     return "https://y.gtimg.cn/music/photo_new/T002R%dx%dM000%s.jpg" % (size, size, albummid)
 
 
+def _build_cover_url_from_pic(pic):
+    """把 QQ 专辑接口返回的封面地址提升到 800px。"""
+    if not pic:
+        return ""
+    url = str(pic)
+    high_res_url = re.sub(r"(T002R)\d+x\d+(M000)", r"\g<1>800x800\g<2>", url)
+    return high_res_url if high_res_url != url else ""
+
+
+def _build_singer_cover_url(singer_mid, singer_pic=""):
+    """优先把 QQ 返回的歌手头像地址提升到 800px，保留原 URL 的其他参数。"""
+    if singer_pic:
+        url = str(singer_pic)
+        high_res_url = re.sub(
+            r"(T001R)\d+x\d+(M000)", r"\g<1>800x800\g<2>", url
+        )
+        high_res_url = re.sub(r"(mid_singer_)\d+", r"\g<1>800", high_res_url)
+        if high_res_url != url:
+            return high_res_url
+        return url
+    if singer_mid:
+        return "https://y.gtimg.cn/music/photo_new/T001R800x800M000%s.jpg?max_age=2592000" % singer_mid
+    return ""
+
+
 def _musicu_request(keyword, search_type, page, page_size, timeout):
     """调用 musicu.fcg，返回 (module, HTTP/解析诊断)。"""
     _QQ_RATE_LIMITER.wait()
@@ -321,7 +346,7 @@ def search_covers(keyword, search_type=0, page=1, page_size=5, timeout=None):
                 "date": "",
                 "trackNumber": "",
                 "discNumber": "",
-                "picUrl": s.get("singerPic") or _build_cover_url(mid),
+                "picUrl": _build_singer_cover_url(mid, s.get("singerPic")),
                 "fields": {},
                 "internal": {},
             })
@@ -350,7 +375,7 @@ def search_covers(keyword, search_type=0, page=1, page_size=5, timeout=None):
                 "date": "",
                 "trackNumber": "",
                 "discNumber": "",
-                "picUrl": al.get("pic") or _build_cover_url(mid),
+                "picUrl": _build_cover_url_from_pic(al.get("pic")) or _build_cover_url(mid, 800),
                 "fields": {},
                 "internal": {},
             })

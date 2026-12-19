@@ -152,10 +152,17 @@ def _first(data, keys, default=""):
     return default
 
 
-def _normalize_image(url):
+def _normalize_image(url, size=480):
     if not url:
         return ""
-    url = url.replace("{size}", "480")
+    url = url.replace("{size}", str(size))
+    # 酷狗图片 CDN 通常把尺寸作为目录段：singer/400/、albumcover/400/ 等。
+    url = re.sub(
+        r"(/(?:singer|albumcover|soft/collection)/)\d+(?=/)",
+        r"\g<1>%d" % size,
+        url,
+        flags=re.IGNORECASE,
+    )
     if url.startswith("http:"):
         url = url.replace("http:", "https:")
     return url
@@ -260,7 +267,7 @@ def search_covers(keyword, search_type=0, page=1, page_size=5, timeout=None):
                 "date": "",
                 "trackNumber": "",
                 "discNumber": "",
-                "picUrl": _normalize_image(pic),
+                "picUrl": _normalize_image(pic, 800),
                 "fields": {},
                 "internal": {},
             })
@@ -287,7 +294,7 @@ def search_covers(keyword, search_type=0, page=1, page_size=5, timeout=None):
                 "date": str(al.get("publishtime") or ""),
                 "trackNumber": "",
                 "discNumber": "",
-                "picUrl": _normalize_image(al.get("imgurl") or ""),
+                "picUrl": _normalize_image(al.get("imgurl") or "", 800),
                 "fields": {},
                 "internal": {},
             })
