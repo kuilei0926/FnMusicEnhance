@@ -60,6 +60,16 @@ jobs:
           echo "VERSION=$VER" >> "$GITHUB_OUTPUT"
           echo "打包版本: $VER"
 
+      - name: Check release tag
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          if git ls-remote --exit-code --tags origin "refs/tags/v${VERSION}" >/dev/null 2>&1; then
+            echo "正式版标签 v${VERSION} 已存在，不能覆盖已有版本" >&2
+            exit 1
+          fi
+
       - name: Build FPK
         run: |
           cd "$GITHUB_WORKSPACE"
