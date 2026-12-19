@@ -34,17 +34,37 @@ def _preflight():
                 sorted(data.keys()) if isinstance(data, dict) else None,
             )
         )
-    print("认证：catalog 成功，已取得 session token。", flush=True)
+    with lrcshare._cache_lock:
+        lrcshare._cached_session = str(data["session_token"])
+        lrcshare._cached_session_expiry = __import__("time").time() + lrcshare.SESSION_TTL
+        lrcshare._cached_catalog = data
+        lrcshare._cached_catalog_expiry = __import__("time").time() + lrcshare.CATALOG_TTL
+    catalog_text = str(data.get("text") or "").lower()
+    print(
+        "认证：catalog 成功；目录文本长度=%d；命中晴天=%s；命中周杰伦=%s" % (
+            len(catalog_text), "晴天" in catalog_text, "周杰伦" in catalog_text,
+        ), flush=True
+    )
 
 
 def main():
     _preflight()
+    keyword = "晴天"
+    if not lrcshare._catalog_allows(keyword, timeout=20):
+        keyword = "周杰伦"
+    if not lrcshare._catalog_allows(keyword, timeout=20):
+        raise AssertionError("LrcShare catalog 目录快照未命中测试关键词")
+
+    raw_items = lrcshare._search_raw(
+        keyword=keyword, page=1, page_size=10, timeout=20
+    )
+    print("搜索接口诊断：关键词=%s，原始 items=%d" % (
+        keyword, len(raw_items)
+    ), flush=True)
     songs = lrcshare.search_songs(
-        "晴天", page=1, page_size=10, timeout=20, enrich=True
+        keyword, page=1, page_size=10, timeout=20, enrich=True
     )
-    assert songs, (
-        "LrcShare 歌曲搜索无结果；请检查 API Key 是否有效及该关键词是否命中"
-    )
+    assert songs, "LrcShare 歌曲搜索接口无结果"
     print("歌曲搜索：成功，返回 %d 条；样例=%s / ID=%s" % (
         len(songs), songs[0]["title"], songs[0]["id"]
     ), flush=True)
