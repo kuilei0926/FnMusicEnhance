@@ -15,10 +15,8 @@ SOURCE_REGISTRY = {
     "musicbrainz": {"name": "MusicBrainz", "capabilities": ["searchSongs", "searchCovers"], "searchTypes": {"song": 0, "artist": 0, "album": 0}, "defaultSearchType": 0, "config": {}, "impl": None},
     "lrcshare": {"name": "LrcShare", "capabilities": ["searchSongs", "searchCovers", "getLyrics"], "searchTypes": {"song": 0, "artist": 0, "album": 0}, "defaultSearchType": 0, "config": {}, "impl": None},
     "lrclib": {"name": "LRCLIB", "capabilities": ["searchSongs", "getLyrics"], "searchTypes": {"song": 0, "artist": 0, "album": 0}, "defaultSearchType": 0, "config": {}, "impl": None},
-    "musixmatch": {"name": "Musixmatch", "capabilities": ["searchSongs", "searchCovers", "getLyrics"], "searchTypes": {"song": 0, "artist": 0, "album": 0}, "defaultSearchType": 0, "config": {}, "impl": None},
     "petitlyrics": {"name": "PetitLyrics", "capabilities": ["getLyrics"], "searchTypes": {"song": 0, "artist": 0, "album": 0}, "defaultSearchType": 0, "config": {}, "impl": None},
     "simpmusic": {"name": "SimpMusic", "capabilities": ["searchSongs", "getLyrics"], "searchTypes": {"song": 0, "artist": 0, "album": 0}, "defaultSearchType": 0, "config": {}, "impl": None},
-    "spotify": {"name": "Spotify", "capabilities": ["searchSongs", "searchCovers", "getLyrics"], "searchTypes": {"song": 0, "artist": 0, "album": 0}, "defaultSearchType": 0, "config": {}, "impl": None},
     "unison": {"name": "Unison", "capabilities": ["searchSongs", "getLyrics"], "searchTypes": {"song": 0, "artist": 0, "album": 0}, "defaultSearchType": 0, "config": {}, "impl": None},
     "amll": {"name": "AMLL", "capabilities": ["searchSongs", "getLyrics"], "searchTypes": {"song": 0, "artist": 0, "album": 0}, "defaultSearchType": 0, "config": {}, "impl": None},
 }
