@@ -10,8 +10,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.server.search.platforms import apple, kugou, netease, qq, soda
 
-TIMEOUT = 25
-KEYWORD = "周杰伦"
+TIMEOUT = 20
+KEYWORD = "晴天"
 PLATFORMS = [
     ("netease", "网易云音乐", netease, {}),
     ("qq", "QQ音乐", qq, {}),
@@ -54,7 +54,7 @@ def _verify_cover(url, headers):
 
 
 def _run_platform(platform_id, name, module, kwargs):
-    print("\n===== %s (%s) =====" % (name, platform_id))
+    print("\n===== %s (%s) =====" % (name, platform_id), flush=True)
 
     songs = _call_with_retry(
         "%s 歌曲搜索" % name,
@@ -72,7 +72,7 @@ def _run_platform(platform_id, name, module, kwargs):
     assert candidates, "%s 搜索结果没有可用歌曲 ID" % name
     print("歌曲搜索：成功，返回 %d 条；样例=%s / ID=%s" % (
         len(songs), candidates[0].get("title") or "-", candidates[0]["id"]
-    ))
+    ), flush=True)
 
     covers = _call_with_retry(
         "%s 封面搜索" % name,
@@ -101,11 +101,11 @@ def _run_platform(platform_id, name, module, kwargs):
         "%s 封面下载" % name,
         lambda: _verify_cover(cover_url, headers),
     )
-    print("封面：成功，Content-Type=%s" % content_type)
+    print("封面：成功，Content-Type=%s" % content_type, flush=True)
 
     lyric_success = None
     lyric_errors = []
-    for song in candidates[:8]:
+    for song in candidates[:5]:
         try:
             result = module.get_lyrics(song, timeout=TIMEOUT, **kwargs)
             count = _lyrics_count(result)
@@ -116,13 +116,13 @@ def _run_platform(platform_id, name, module, kwargs):
             lyric_errors.append("%s: %s" % (type(exc).__name__, exc))
     assert lyric_success, (
         "%s 歌词接口未取得非空歌词；尝试 %d 首；异常=%s" % (
-            name, min(len(candidates), 8), "; ".join(lyric_errors[:3]) or "无"
+            name, min(len(candidates), 5), "; ".join(lyric_errors[:3]) or "无"
         )
     )
     song, count = lyric_success
     print("歌词：成功，取得 %d 行；歌曲=%s / ID=%s" % (
         count, song.get("title") or "-", song["id"]
-    ))
+    ), flush=True)
 
 
 def main():
@@ -132,7 +132,7 @@ def main():
             _run_platform(platform_id, name, module, kwargs)
         except Exception as exc:
             failures.append((platform_id, str(exc)))
-            print("FAILED：%s：%s" % (name, exc))
+            print("FAILED：%s：%s" % (name, exc), flush=True)
 
     if failures:
         details = "\n".join(" - %s: %s" % item for item in failures)
