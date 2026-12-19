@@ -6,11 +6,11 @@
 每个平台模块暴露统一接口（纯函数，仅依赖 search.net）：
     search_songs(keyword, page, page_size, timeout) -> list[dict]
     search_covers(keyword, search_type, page, page_size, timeout) -> list[dict]
-    get_lyrics(song, timeout) -> {rawPlainLrc, translated, romanization}
+    get_lyrics(song, timeout) -> {original, translated, romanization}
 """
 
 from ..sources import SOURCE_REGISTRY
-from . import apple, kugou, kuwo, netease, qq, soda
+from . import apple, kugou, kuwo, lrcshare, netease, qq, soda
 
 SOURCE_REGISTRY["netease"]["impl"] = netease
 SOURCE_REGISTRY["qq"]["impl"] = qq
@@ -18,3 +18,4 @@ SOURCE_REGISTRY["kugou"]["impl"] = kugou
 SOURCE_REGISTRY["soda"]["impl"] = soda
 SOURCE_REGISTRY["apple"]["impl"] = apple
 SOURCE_REGISTRY["kuwo"]["impl"] = kuwo
+SOURCE_REGISTRY["lrcshare"]["impl"] = lrcshare
