@@ -72,7 +72,7 @@ class LyricsPlatformTests(unittest.TestCase):
             "id": 123, "musicNames": ["晴天"], "artistNames": ["周杰伦"],
             "albumNames": ["叶惠美"],
         }]}}
-        songs = amll.search_songs("晴天")
+        songs = amll.search_songs(title="晴天", artist="周杰伦")
         self.assertEqual(songs[0]["id"], "123")
         self.assertEqual(songs[0]["artist"], "周杰伦")
 
@@ -90,6 +90,36 @@ class LyricsPlatformTests(unittest.TestCase):
         self.assertEqual(rows[0][0], 1000)
         self.assertEqual(rows[0][2][0][2], "Hello")
 
+    def test_musixmatch_user_token_config(self):
+        self.assertEqual(musixmatch._token({"config": {"usertoken": "test-token"}}), "test-token")
+
+    @patch.object(musixmatch, "_api")
+    def test_musixmatch_guest_token_request(self, api):
+        musixmatch._cached_token = ""
+        api.return_value = {"message": {"body": {"user_token": "guest-token"}}}
+        self.assertEqual(musixmatch._token({}), "guest-token")
+        self.assertEqual(api.call_args.args[0], "token.get")
+        self.assertIn("t", api.call_args.args[1])
+        musixmatch._cached_token = ""
+
+    @patch.object(musixmatch, "_api")
+    @patch.object(musixmatch, "_token", return_value="test-token")
+    def test_musixmatch_search_and_lyrics(self, _token, api):
+        api.return_value = {"message": {"header": {"status_code": 200}, "body": {
+            "track_list": [{"track": {"track_id": 7, "track_name": "晴天",
+                "artist_name": "周杰伦", "album_name": "叶惠美",
+                "track_length": 269, "album_coverart_500x500": "https://img.test/7.jpg"}}]
+        }}}
+        songs = musixmatch.search_songs("晴天")
+        self.assertEqual(songs[0]["id"], "7")
+        api.return_value = {"message": {"header": {"status_code": 200}, "body": {
+            "macro_calls": {"track.subtitles.get": {"message": {"body": {
+                "subtitle_list": [{"subtitle": {"subtitle_body": "[00:01.00]天空"}}]
+            }}}}
+        }}}
+        lyrics = musixmatch.get_lyrics(songs[0])
+        self.assertEqual(lyrics["original"][0][2], "天空")
+
     def test_spotify_totp_and_syllable_parser(self):
         self.assertEqual(len(spotify._totp("secret", 1700000000000)), 6)
         rows = spotify._parse_spotify_lyrics({"lyrics": {
@@ -99,7 +129,6 @@ class LyricsPlatformTests(unittest.TestCase):
                                       "numChars": 5}]}],
         }})
         self.assertEqual(rows[0][2][0], [1000, 1500, "hello"])
-
 
 if __name__ == "__main__":
     unittest.main()
