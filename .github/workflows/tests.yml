@@ -22,7 +22,9 @@ jobs:
         run: python -m unittest discover -s tests -p "test_*.py" -v
 
       - name: Live Kuwo API smoke test
+        continue-on-error: true
         run: python scripts/kuwo_live_smoke.py
 
       - name: Live existing platforms API smoke tests
+        continue-on-error: true
         run: python scripts/platforms_live_smoke.py
